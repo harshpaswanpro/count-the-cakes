@@ -1,77 +1,116 @@
 import * as T from 'three'
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import D from './data.json'
+import { FLAVOURS } from './cakes.js'
+import { makeCity } from './city.js'
+import { makeKitchen } from './kitchen.js'
 import { points, report, signs, year } from './model.js'
 
-const $ = i => document.getElementById(i), calm = matchMedia('(prefers-reduced-motion:reduce)').matches, C0 = D.config, N = C0.kitchens, DAYS = C0.days, FONT = '"Segoe UI","Open Sans","Noto Sans",sans-serif'
-const PLANS = ['turn', 'cancel', 'score'], NAME = { turn: 'Take turns', cancel: 'Most cancelled orders', score: 'Use the score' }, WHY = { stock: 'Stock in the system was wrong', waste: 'Waste was not written down', guess: 'Counts were guessed' }
-const S = { plan: 'score', visits: 2, reports: false }, memo = {}, play = () => memo[[S.plan, S.visits]] ??= year({ ...C0, visits: S.visits }, 3, S.plan, D.weights)
-let days, clock = 40, playing = !calm, game = null
+const $ = i => document.getElementById(i), C0 = D.config, N = C0.kitchens, calm = matchMedia('(prefers-reduced-motion:reduce)').matches, ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1)), mix = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(v => v[1])
+const PLANS = { turn: 'Take turns', cancel: 'Go where most orders are cancelled', score: 'Use the score' }, KIND = { stock: 'Stock in the system is wrong', waste: 'Waste is not written down', guess: 'Counts are guessed', none: 'Everything is true' }
+let stage = 'intro', night = null, visit = 0, cur = null, plan = 'score', visits = 2, day = 40, days = null, focus = null
+const memo = {}, play = () => days = memo[[plan, visits]] ??= year({ ...C0, visits }, 3, plan, D.weights)
 
-const cv = (w, h) => { const e = document.createElement('canvas'); e.width = w; e.height = h; return { e, g: e.getContext('2d') } }, tex = e => { const t = new T.CanvasTexture(e); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t }
-let gl = null; try { gl = new T.WebGLRenderer({ canvas: $('gl'), antialias: true }); gl.setPixelRatio(Math.min(devicePixelRatio, 2)); gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.toneMapping = T.ACESFilmicToneMapping; gl.toneMappingExposure = 1.08 } catch { for (const i of ['gl', 'over', 'says', 'key']) $(i).hidden = true; $('flat').hidden = false; $('flat').querySelector('img').src = 'city.jpg' }
-const scene = new T.Scene(), cam = new T.PerspectiveCamera(30, 1, .5, 220), orb = new OrbitControls(cam, $('gl')); scene.background = new T.Color('#f6ebe4'); scene.fog = new T.Fog('#f6ebe4', 45, 110); orb.enableDamping = !calm; orb.enablePan = false; orb.minDistance = 8; orb.maxPolarAngle = 1.5
-if (gl) { scene.environment = new T.PMREMGenerator(gl).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .45 }
-const sun = new T.DirectionalLight('#fff4e2', 2.4); sun.position.set(-8, 16, 11); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 13, bottom: -11, far: 50 }); sun.shadow.bias = -.0005; sun.shadow.normalBias = .03; scene.add(new T.HemisphereLight('#fff', '#9aa7b5', 1.15), sun)
-const Mt = (c, o = {}) => new T.MeshStandardMaterial({ color: c, roughness: .75, ...o }), mat = q => typeof q === 'string' ? Mt(q) : q, put = (g, m, x, y, z, p = scene) => { const o = new T.Mesh(g, Array.isArray(m) ? m : mat(m)); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o }, box = (w, h, d, m, x, y, z, p) => put(new T.BoxGeometry(w, h, d), m, x, y, z, p), rod = (r, l, m, x, y, z, p) => put(new T.CylinderGeometry(r, r, l, 18), m, x, y, z, p)
-const ground = put(new T.PlaneGeometry(240, 240), '#dfe0cf', 0, 0, 0); ground.rotation.x = -Math.PI / 2; ground.castShadow = false
-// the city: 45 kitchens in nine columns and five rows
-const DX = 2.15, DZ = 2.5, COL = 9, at = i => ({ x: (i % COL - 4) * DX, z: (Math.floor(i / COL) - 2) * DZ }), rand = i => { const v = Math.sin(i * 91.7 + 3) * 43758.5; return v - Math.floor(v) }
-box(COL * DX + 1.6, .1, 5 * DZ + 1.6, '#cfcabb', 0, .05, .2); const road = Mt('#8f9398'); for (let r = 0; r < 5; r++) box(COL * DX + 1.4, .03, .62, road, 0, .115, (r - 2) * DZ + 1.12).castShadow = false; for (let q = 0; q <= COL; q++) box(.4, .03, 5 * DZ + 1.4, road, (q - 4.5) * DX, .113, .2).castShadow = false
-const COLS = ['#f7c6cf', '#fbe3b5', '#cfe6d3', '#cfdff0', '#e4d3ee'], glass = Mt('#5e8aa0', { roughness: .2 }), cream = Mt('#fff8ee'), awn = ['#d9437e', '#e8662b', '#2f8f7a', '#3a6ea8', '#7b4fc9'].map(q => Mt(q)), walls = COLS.map(q => Mt(q)), WHITE = new T.Color('#fff6ee'), RED = new T.Color('#d4352a')
-const kit = Array.from({ length: N }, (_, i) => {
-  const { x, z } = at(i), g = new T.Group(), h = .75 + .35 * rand(i), k = i * 7 % 5; g.position.set(x, .1, z); scene.add(g); box(1.35, h, 1.1, walls[k], 0, h / 2, 0, g); box(1.42, .07, 1.17, cream, 0, h + .035, 0, g); box(.95, .36, .04, glass, -.12, .38, .55, g); box(.24, .5, .05, '#6b4630', .5, .25, .55, g); const a = box(1.36, .05, .34, awn[k], 0, .66, .68, g); a.rotation.x = .35
-  const cake = new T.Group(); cake.position.y = h + .07; g.add(cake); const m = Mt('#fff6ee', { roughness: .5 }); rod(.36, .24, m, 0, .12, 0, cake); rod(.375, .05, awn[k], 0, .24, 0, cake); rod(.23, .2, m, 0, .36, 0, cake); rod(.24, .04, awn[k], 0, .46, 0, cake); put(new T.SphereGeometry(.075, 14, 10), '#c4172b', 0, .54, 0, cake)
-  const ring = put(new T.RingGeometry(.86, 1.16, 40), new T.MeshBasicMaterial({ color: '#f0b429' }), 0, .02, .1, g); ring.rotation.x = -Math.PI / 2; ring.castShadow = false; ring.visible = false
-  return { x, z, h, g, cake, m, ring, top: h }
-})
-for (let i = 0; i < 46; i++) { const a = i / 46 * 2 * Math.PI, x = Math.cos(a) * 12.6 + rand(i), z = Math.sin(a) * 9.2 + rand(i + 50); rod(.06, .5, '#7a5a3c', x, .25, z); put(new T.SphereGeometry(.38 + .2 * rand(i + 9), 12, 9), i % 2 ? '#7fae6b' : '#93bd7a', x, .75, z) }
-// the person who checks, on a scooter
-const man = new T.Group(); scene.add(man); man.scale.setScalar(2.4); box(.5, .09, .13, '#b3265e', 0, .16, 0, man); box(.06, .3, .1, '#b3265e', .22, .3, 0, man); for (const x of [-.2, .22]) { const w = rod(.08, .05, '#20262c', x, .08, 0, man); w.rotation.x = Math.PI / 2 } put(new T.CapsuleGeometry(.075, .17, 5, 12), '#26415e', -.03, .4, 0, man); put(new T.SphereGeometry(.08, 16, 12), '#f0b429', -.02, .6, 0, man); box(.16, .15, .15, '#fff', -.24, .28, 0, man)
-const tag = () => { const { e, g } = cv(512, 128), t = tex(e), s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false, toneMapped: false, transparent: true })); s.renderOrder = 9; s.visible = false; scene.add(s); let was; return { s, set(text, bg, w = 2.6) { s.scale.set(w, w / 4, 1); if (was === text + bg) return; was = text + bg; g.clearRect(0, 0, 512, 128); g.font = `700 62px ${FONT}`; const l = Math.min(508, g.measureText(text).width + 56); g.fillStyle = bg; g.beginPath(); g.roundRect(256 - l / 2, 8, l, 112, 22); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 68); t.needsUpdate = true } } }, tags = Array.from({ length: 9 }, tag)
-const stop = i => ({ x: kit[i].x, z: kit[i].z + 1.12 }), home = { x: -4.5 * DX, z: 3 * DZ }
-function route(a, b, f) { const mx = a.x + (b.x >= a.x ? DX / 2 : -DX / 2), p = a.z === b.z ? [a, b] : a === home ? [a, { x: a.x, z: b.z }, b] : [a, { x: mx, z: a.z }, { x: mx, z: b.z }, b], L = p.slice(1).map((q, i) => Math.abs(q.x - p[i].x) + Math.abs(q.z - p[i].z)); let d = f * L.reduce((x, y) => x + y, 0); for (let i = 0; i < L.length; i++) { if (d <= L[i] || i === L.length - 1) { const u = L[i] ? Math.min(1, d / L[i]) : 1; return { x: p[i].x + (p[i + 1].x - p[i].x) * u, z: p[i].z + (p[i + 1].z - p[i].z) * u, a: Math.atan2(p[i].z - p[i + 1].z, p[i + 1].x - p[i].x) } } d -= L[i] } }
-const SPOT = [12, 13, 14, 21, 22, 23, 30, 31, 32]
-function look(i, wrong, level, dim) { const k = kit[i]; k.cake.rotation.z = wrong ? .3 : 0; k.m.color.copy(WHITE).lerp(level === null ? RED : new T.Color('#5a2a86'), level === null ? (wrong ? 1 : 0) : level); k.cake.visible = !dim; k.cake.scale.setScalar(wrong ? 1.25 : 1.1) }
-function show(t) {
-  let head, rows; tags.forEach(q => q.s.visible = false)
-  if (game) {
-    kit.forEach((k, i) => { const j = SPOT.indexOf(i), q = game.k[j]; look(i, !!(q && game.done && q.kind), null, !q); k.ring.visible = !!q && game.pick.includes(j); if (q) { tags[j].s.visible = true; tags[j].s.position.set(k.x, k.top + 1.25, k.z); tags[j].set(String(j + 1), game.done && q.kind ? '#b3261e' : '#3b2a2a', 1.5) } }); man.visible = false
-    head = game.done ? `You found ${game.pick.filter(j => game.k[j].kind).length} of 3` : 'Three kitchens have wrong numbers'; rows = [['Visits left', 3 - game.pick.length]]
-  } else {
-    const d = Math.min(DAYS - 1, Math.floor(clock)), f = Math.min(1, clock - d), x = days[d], V = x.go.length, step = 1 / V, j = Math.min(V - 1, Math.floor(f / step)), u = Math.min(1, (f / step - j) / .62), kind = x.before.slice(); x.go.forEach((i, q) => { if (x.found[q] && f >= (q + .8) * step) kind[i] = null })
-    const low = Math.min(...x.key), high = Math.max(...x.key), rank = x.key.map((v, i) => i).sort((a, b) => x.key[a] - x.key[b]); const place = []; rank.forEach((i, p) => place[i] = p / (N - 1))
-    kit.forEach((k, i) => { look(i, !S.reports && kind[i] !== null, S.reports ? place[i] ** 3 : null, false); k.ring.visible = x.go.includes(i) && f >= (x.go.indexOf(i) + .55) * step })
-    const from = j ? stop(x.go[j - 1]) : d ? stop(days[d - 1].go.at(-1)) : home, p = route(from, stop(x.go[j]), u); man.visible = true; man.position.set(p.x, .13, p.z); man.rotation.y = p.a
-    x.go.forEach((i, q) => { if (f < (q + .62) * step) return; tags[q].s.visible = true; tags[q].s.position.set(kit[i].x, kit[i].top + 1.5, kit[i].z); tags[q].set(x.found[q] ? 'Problem found' : 'Nothing found', x.found[q] ? '#b3261e' : '#2f7a55', 3) })
-    const wrong = kind.filter(Boolean).length; head = S.reports ? 'What the reports suggest' : wrong ? `${wrong} of 45 kitchens have wrong numbers` : 'All numbers are true'; rows = S.reports ? [['Darker cake', 'higher on the list today']] : Object.entries({ stock: 'Stock in the system is wrong', waste: 'Waste not written down', guess: 'Counts are guessed' }).map(([q, n]) => [n, kind.filter(z => z === q).length]); $('clock').value = clock; $('now').textContent = `${d + 1} of ${DAYS}`
-  }
-  const z = head + rows.join(); if (z !== show.was) { show.was = z; $('who').textContent = head; $('rows').innerHTML = rows.map(v => `<i>${v[0]}</i><span>${v[1]}</span>`).join('') }
+// ---------- drawing ----------
+let gl = null; try { gl = new T.WebGLRenderer({ canvas: $('gl'), powerPreference: 'high-performance' }) } catch { $('gl').hidden = true; $('flat').hidden = false; $('flat').src = 'kitchen.jpg' }
+const cam = new T.PerspectiveCamera(42, 1, .05, 900); let city, room, comp, pass, bloom, ratio = Math.min(devicePixelRatio, 1.75)
+const LAST = { uniforms: { tDiffuse: { value: null }, t: { value: 0 }, v: { value: 1 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform sampler2D tDiffuse;uniform float t,v;varying vec2 u;float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}void main(){vec4 c=texture2D(tDiffuse,u);vec2 d=u-.5;c.rgb*=1.-v*smoothstep(.25,.95,length(d)*1.25)*.62;c.rgb+=(h(u+t)-.5)*.028;gl_FragColor=c;}' }
+let last = null
+if (gl) {
+  gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false; gl.toneMapping = T.ACESFilmicToneMapping
+  city = makeCity(N); city.tick(0); pass = new RenderPass(city.scene, cam); comp = new EffectComposer(gl, new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType, samples: 4 })); bloom = new UnrealBloomPass(new T.Vector2(8, 8), .55, .7, .72); last = new ShaderPass(LAST); comp.addPass(pass); comp.addPass(bloom); comp.addPass(new OutputPass()); comp.addPass(last)
+}
+const wake = () => { if (gl && !room) { room = makeKitchen(gl) } }
+function size() { const w = innerWidth, h = innerHeight; cam.aspect = w / h; cam.updateProjectionMatrix(); if (gl) { gl.setPixelRatio(ratio); gl.setSize(w, h, false); comp.setPixelRatio(ratio); comp.setSize(w, h) } } addEventListener('resize', size)
+
+// ---------- camera ----------
+const pose = { p: new T.Vector3(), yaw: 0, pitch: 0, fov: 42 }, from = { p: new T.Vector3(), yaw: 0, pitch: 0, fov: 42 }, to = { p: new T.Vector3(), yaw: 0, pitch: 0, fov: 42 }; let go = 1, goT = 1
+const aim = (p, t) => { const d = new T.Vector3(...t).sub(new T.Vector3(...p)); return { yaw: Math.atan2(-d.x, -d.z), pitch: Math.atan2(d.y, Math.hypot(d.x, d.z)) } }
+function fly(p, t, fov, sec = 1.3) { const a = aim(p, t); from.p.copy(pose.p); Object.assign(from, { yaw: pose.yaw, pitch: pose.pitch, fov: pose.fov }); to.p.set(...p); to.yaw = a.yaw; to.pitch = a.pitch; to.fov = fov; while (to.yaw - from.yaw > Math.PI) to.yaw -= 2 * Math.PI; while (to.yaw - from.yaw < -Math.PI) to.yaw += 2 * Math.PI; go = sec && !calm ? 0 : 1; goT = sec; if (go === 1) { pose.p.copy(to.p); Object.assign(pose, { yaw: to.yaw, pitch: to.pitch, fov: to.fov }) } }
+const wide = () => Math.max(1, Math.min(1.9, 1.35 / cam.aspect))
+const CITY = { intro: () => [[-34, 25, 74], [6, 5, 2]], pick: () => [[0, 70 * wide() ** .8, 82 * wide() ** .8], [0, 0, 11]], end: () => [[-6, 62 * wide() ** .8, 86 * wide() ** .8], [0, 0, 12]] }
+const cityView = (k, sec) => { const [p, t] = CITY[k](); fly(p, t, 42, sec) }
+function stand(name, sec = 1.2) { const s = room.STOPS[name], k = name === 'door' ? 1 : Math.max(1, Math.min(name === 'fridge' ? 1.35 : 1.12, 1.45 / cam.aspect)), p = s.p.map((v, i) => s.t[i] + (v - s.t[i]) * k); p[0] = Math.max(-3, Math.min(3, p[0])); p[2] = Math.max(-3, Math.min(3, p[2])); fly(p, s.t, name === 'door' ? (cam.aspect < 1 ? 74 : 58) : cam.aspect < 1 ? (name === 'fridge' ? 80 : 64) : 54, sec) }
+
+// ---------- sound, made in code and off at the start ----------
+let audio = null, sound = false; function hum() { if (!sound) { audio?.g.gain.linearRampToValueAtTime(0, audio.c.currentTime + .4); return } if (!audio) { const c = new AudioContext(), g = c.createGain(), b = c.createBuffer(1, c.sampleRate * 3, c.sampleRate), d = b.getChannelData(0); let v = 0; for (let i = 0; i < d.length; i++) { v = .985 * v + .015 * (Math.random() * 2 - 1); d[i] = v * 6 } const n = c.createBufferSource(); n.buffer = b; n.loop = true; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420; const o = c.createOscillator(), og = c.createGain(); o.frequency.value = 100; og.gain.value = 0; n.connect(f).connect(g); o.connect(og).connect(g); g.gain.value = 0; g.connect(c.destination); n.start(); o.start(); audio = { c, g, f, og } } audio.c.resume(); const t = audio.c.currentTime; audio.g.gain.linearRampToValueAtTime(.09, t + .6); audio.og.gain.linearRampToValueAtTime(stage === 'inside' ? .16 : 0, t + .6); audio.f.frequency.linearRampToValueAtTime(stage === 'inside' ? 260 : 620, t + .6) }
+const ding = ok => { if (!sound || !audio) return; const c = audio.c; (ok ? [660, 880, 1320] : [330, 262]).forEach((q, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * .11; o.type = 'triangle'; o.frequency.value = q; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.12, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .5); o.connect(g).connect(c.destination); o.start(t); o.stop(t + .55) }) }
+
+// ---------- the night ----------
+const HOMES = [10, 13, 16, 19, 22, 25, 28, 31, 34]
+function newNight() {
+  const side = s => 1 + s * (2 * Math.random() - 1), kinds = mix(['stock', 'waste', 'guess', null, null, null, null, null, null])
+  night = { k: kinds.map((kind, j) => {
+    const q = { sold: C0.sold * side(C0.size_spread), cancel: C0.cancel * side(C0.cancel_spread), waste: C0.waste * side(C0.waste_spread) }, past = Array.from({ length: 7 }, () => report(C0, q, kind, [0, 0, 0, 0].map(Math.random))), since = ri(8, 29), s = c => past.reduce((a, x) => a + x[c], 0)
+    const shelf = FLAVOURS.map(() => ri(3, 6)), system = shelf.slice(); if (kind === 'stock') mix([0, 1, 2, 3]).slice(0, 2).forEach((f, i) => { shelf[f] -= i ? 1 : 2 })
+    const tray = kind === 'waste' ? ri(8, 11) : ri(4, 8), sheet = kind === 'waste' ? tray - ri(4, 6) : tray, base = [24, 19, 28, 14]
+    const counts = Array.from({ length: 5 }, () => base.map(b => { let v = b + ri(-6, 6); const round = Math.random() < (kind === 'guess' ? .86 : .1); if (round) return Math.round(v / 5) * 5; return v % 5 === 0 ? v + 1 : v }))
+    return { home: HOMES[j], name: `Kitchen ${HOMES[j] + 1}`, kind, shelf, system, tray, sheet, counts, cancel: s(1), waste: 100 * s(2) / s(0), round: 100 * s(3) / (7 * C0.items), since, p: points(D.weights, signs(C0, past), since), said: null }
+  }) }; visit = 0
+}
+const veil = f => { if (calm) { f(); return } $('veil').classList.add('on'); setTimeout(() => { f(); setTimeout(() => $('veil').classList.remove('on'), 80) }, 520) }
+const title = (a, b) => { $('where').hidden = !a; $('wt').textContent = a ?? ''; $('ws').textContent = b ?? '' }
+function show(s) { stage = s; for (const i of ['intro', 'pick', 'inside', 'end']) $(i).hidden = i !== s; $('hots').hidden = s !== 'inside'; $('shade').classList.toggle('low', s === 'inside'); hum() }
+function intro() { show('intro'); title(); cityView('intro', 0) }
+function pick(sec = 2.6) {
+  if (visit === 3) return results(true); show('pick'); title(`Visit ${visit + 1} of 3`, 'Which kitchen do you want to check?'); focus = null; if (gl) { swap(city.scene); cityView('pick', sec) }
+  $('cards').innerHTML = night.k.map((k, i) => `<button data-i="${i}" ${k.said ? 'disabled' : ''}><b>${k.name}</b><span>${k.cancel} cancelled</span><span>${k.waste.toFixed(1)}% waste</span><span>${Math.round(k.round)}% round counts</span><span>visited ${k.since} days ago</span></button>`).join('')
+  $('cards').querySelectorAll('button').forEach((b, i) => { b.onmouseenter = b.onfocus = () => focus = night.k[i].home; b.onmouseleave = b.onblur = () => focus = null; b.onclick = () => enter(i) })
+}
+function enter(i) {
+  cur = night.k[i]; focus = cur.home; const h = city?.shops[cur.home]; if (h) fly([h.x, 3.2, h.z + 11], [h.x, 1.7, h.z], 40, 1.5)
+  setTimeout(() => veil(() => { wake(); show('inside'); title(cur.name, `Visit ${visit + 1} of 3. Do its numbers match what is really here?`); if (room) { room.setVisit(cur); swap(room.scene); gl.shadowMap.needsUpdate = true; if (!room.baked) { room.bake(); room.baked = true } here = 'door'; room.mixer.visible = true; stand('door', 0) } seen.clear(); stops(); ask(false) }), calm || !gl ? 0 : 1150)
+}
+const seen = new Set(), SAY = { fridge: () => 'In the fridge: ' + FLAVOURS.map((f, i) => `${f} ${cur.shelf[i]}`).join(', '), tablet: () => 'The system says: ' + FLAVOURS.map((f, i) => `${f} ${cur.system[i]}`).join(', '), waste: () => `The tray holds ${cur.tray} slices. The sheet says ${cur.sheet}.`, counts: () => 'Evening counts: ' + cur.counts.map(r => r.join(', ')).join('; ') }, LABEL = { fridge: 'Cake fridge', tablet: 'Tablet', waste: 'Waste tray', counts: 'Evening counts' }, TIP = { fridge: 'Count the cakes on each shelf, then compare with the tablet.', tablet: 'This is what the system believes is in the fridge.', waste: 'Count the slices in the tray. Is that what the sheet says?', counts: 'Real counts end in every digit. Guessed ones often end in 0 or 5.' }
+let here = 'door'; function look(s) { here = s; if (room) { stand(s); room.mixer.visible = !(s === 'fridge' && cam.aspect < 1) } seen.add(s); $('hint').textContent = TIP[s]; $('live').textContent = SAY[s](); if (!gl) $('hint').textContent = SAY[s](); stops() }
+let hot = []; function stops() {
+  $('stops').innerHTML = Object.keys(LABEL).map(s => `<button data-s="${s}">${LABEL[s]}</button>`).join('') + '<button class="go" id="decide">Decide</button>'; $('stops').querySelectorAll('[data-s]').forEach(b => b.onclick = () => look(b.dataset.s)); $('decide').onclick = () => ask(true)
+  if (!gl) return; $('hots').innerHTML = Object.keys(LABEL).map(s => `<button class="hot ${seen.has(s) ? 'seen' : ''}" data-s="${s}" tabindex="-1" aria-hidden="true">${LABEL[s]}</button>`).join(''); hot = [...$('hots').children].map(b => { b.onclick = () => look(b.dataset.s); return [b, new T.Vector3(...room.STOPS[b.dataset.s].hot)] })
+}
+function ask(on) {
+  $('ask').hidden = !on; $('stops').hidden = $('hint').hidden = on; if (!on) { $('hint').textContent = matchMedia('(pointer:coarse)').matches ? 'Drag to look around. Tap a label to go there.' : 'Drag to look around. Walk with the arrow keys.'; return }
+  $('ask').innerHTML = `<h2>What did you find in ${cur.name}?</h2><div class="row">${Object.entries(KIND).map(([k, v]) => `<button data-k="${k}">${v}</button>`).join('')}<button id="back">Look again</button></div>`; $('back').onclick = () => ask(false)
+  $('ask').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const true_ = cur.kind ?? 'none', ok = b.dataset.k === true_; cur.said = b.dataset.k; visit++; ding(ok); const f = FLAVOURS.filter((_, i) => cur.shelf[i] !== cur.system[i]), why = { stock: `The system has more ${f.map(v => v.toLowerCase()).join(' and ')} cakes than the fridge.`, waste: `${cur.tray} slices are in the tray, but the sheet says ${cur.sheet}.`, guess: 'Almost every evening count ends in 0 or 5.', none: 'The fridge, the tray and the counts all agree.' }[true_]; $('ask').innerHTML = `<h2>${ok ? 'Yes, you are right' : `Not quite. ${KIND[true_]}`}</h2><p>${why}${true_ === 'none' && visit < 3 ? ' This visit found nothing, and you have fewer left.' : ''}</p><div class="row"><button class="go" id="on">${visit === 3 ? 'End the night' : 'Back to the city'}</button></div>`; if (room) stand({ stock: 'fridge', waste: 'waste', guess: 'counts', none: 'door' }[true_]); $('on').onclick = () => veil(() => pick(calm ? 0 : 2)); $('on').focus() }); $('ask').querySelector('button').focus()
+}
+function results(played) {
+  show('end'); title(); if (gl) { swap(city.scene); cityView('end', played ? 2.4 : 2.2) } day = 40; focus = null
+  if (played) { const been = night.k.filter(k => k.said), best = [...night.k].sort((a, b) => b.p - a.p).slice(0, 3), n = been.filter(k => k.kind).length; $('et').textContent = `Your three visits met ${n} of 3 problems`; $('es').textContent = `The score would have sent you to ${best.map(k => k.name.slice(8)).join(', ').replace(/, (\d+)$/, ' and $1')}, and met ${best.filter(k => k.kind).length}. Now see the same choice every day for a year.` } else { $('et').textContent = 'Two visits a day, 45 kitchens'; $('es').textContent = 'Red cakes are kitchens with wrong numbers. Choose a plan and watch a year go by.' }
+  table()
 }
 function table() {
-  const r = D.table[S.visits]; $('tb').innerHTML = PLANS.map(p => `<tr class="${p === S.plan && !game ? 'on' : ''}"><td><label><input type="radio" name="plan" value="${p}" ${p === S.plan && !game ? 'checked' : ''}><span>${NAME[p]}</span></label></td><td>${r[p].wrong.toFixed(1)}</td><td>${Math.round(r[p].days)}</td></tr>`).join(''); $('tb').querySelectorAll('input').forEach(i => i.onchange = () => { S.plan = i.value; game = null; clock = 40; fresh(); go(!calm); $('tb').querySelector(':checked').focus() })
-  const same = [1, 2, 3, 4, 5].find(v => D.table[v].turn.wrong <= r.score.wrong); $('say').textContent = S.plan === 'score' ? `${Math.round(100 * (1 - r.score.wrong / r.turn.wrong))}% fewer kitchens with wrong numbers than taking turns, with the same number of visits.${same > S.visits ? ` Taking turns would need ${same} visits a day to match it.` : ''}` : S.plan === 'cancel' ? 'This is worse than taking turns. It finds wrong stock fast, but it hardly ever sees hidden waste or guessed counts.' : 'Simple and fair. But most visits go to kitchens where nothing is wrong, while a new problem waits for its turn.'; $('vv').textContent = S.visits
+  play(); const r = D.table[visits], m = [1, 2, 3, 4, 5].find(v => D.table[v].turn.wrong <= r.score.wrong); $('plans').innerHTML = Object.entries(PLANS).map(([p, n]) => `<button data-p="${p}" aria-pressed="${p === plan}"><b>${r[p].wrong.toFixed(1)}</b><span>${n}</span></button>`).join(''); $('plans').querySelectorAll('button').forEach(b => b.onclick = () => { plan = b.dataset.p; day = 40; table(); $('plans').querySelector(`[data-p=${plan}]`).focus() })
+  $('say').textContent = `The number is how many of the 45 kitchens have wrong numbers on an average day. ` + { score: `The score leaves ${Math.round(100 * (1 - r.score.wrong / r.turn.wrong))}% fewer than taking turns.${m > visits ? ` Taking turns would need ${m} visits a day to match it.` : ''}`, turn: `Taking turns is fair, but a new problem waits ${Math.round(r.turn.days)} days for its turn.`, cancel: 'This is worse than taking turns. It hardly ever sees hidden waste or guessed counts.' }[plan]; $('vv').textContent = visits; $('less').disabled = visits === 1; $('more').disabled = visits === 5
 }
-const fresh = () => { if (!game) days = play(); table(); panel(); show(performance.now()) }, go = p => { playing = p; $('play').textContent = p ? 'Pause' : 'Play' }
-function start() {
-  const r = Math.random, side = s => 1 + s * (2 * r() - 1), kinds = ['stock', 'waste', 'guess', null, null, null, null, null, null].map(v => [r(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1])
-  const k = kinds.map(kind => { const q = { sold: C0.sold * side(C0.size_spread), cancel: C0.cancel * side(C0.cancel_spread), waste: C0.waste * side(C0.waste_spread) }, past = Array.from({ length: 7 }, () => report(C0, q, kind, [r(), r(), r(), r()])), since = 8 + Math.floor(r() * 22), s = j => past.reduce((a, x) => a + x[j], 0); return { kind, since, cancel: s(1), waste: 100 * s(2) / s(0), round: 100 * s(3) / (7 * C0.items), p: points(D.weights, signs(C0, past), since) } })
-  game = { k, pick: [], done: false }; go(false); fresh(); $('pick').querySelector('button').focus()
+const swap = s => { if (pass) pass.scene = s }
+
+// ---------- controls ----------
+$('start').onclick = () => { newNight(); pick() }; $('skip').onclick = () => results(false); $('redo').onclick = () => { newNight(); pick() }; $('less').onclick = () => { visits--; day = 40; table() }; $('more').onclick = () => { visits++; day = 40; table() }; $('about').onclick = () => $('info').showModal(); $('shut').onclick = () => $('info').close(); $('sound').onclick = () => { sound = !sound; $('sound').setAttribute('aria-pressed', sound); hum() }
+let drag = null; const key = {}; $('gl').onpointerdown = e => { drag = [e.clientX, e.clientY]; $('gl').setPointerCapture(e.pointerId) }; $('gl').onpointerup = $('gl').onpointercancel = () => drag = null
+$('gl').onpointermove = e => { if (!drag) return; const k = stage === 'inside' ? .0034 : .0012; go = 1; pose.yaw += (e.clientX - drag[0]) * k; pose.pitch = Math.max(-1.2, Math.min(stage === 'inside' ? 1.1 : .2, pose.pitch + (e.clientY - drag[1]) * k)); drag = [e.clientX, e.clientY] }
+addEventListener('keydown', e => { if ($('info').open) return; key[e.key.toLowerCase()] = true; if (stage === 'inside' && e.key.startsWith('Arrow')) e.preventDefault() }); addEventListener('keyup', e => key[e.key.toLowerCase()] = false); addEventListener('blur', () => { for (const k in key) key[k] = false })
+function walk(dt) { const f = (key.arrowup || key.w ? 1 : 0) - (key.arrowdown || key.s ? 1 : 0), s = (key.d ? 1 : 0) - (key.a ? 1 : 0), r = (key.arrowleft ? 1 : 0) - (key.arrowright ? 1 : 0); if (!f && !s && !r) return; go = 1; pose.yaw += r * 1.7 * dt; const v = 1.7 * dt, x = pose.p.x + (-Math.sin(pose.yaw) * f + Math.cos(pose.yaw) * s) * v, z = pose.p.z + (-Math.cos(pose.yaw) * f - Math.sin(pose.yaw) * s) * v, free = (a, b) => Math.abs(a) < room.X - .35 && Math.abs(b) < room.Z - .35 && !room.blocks.some(q => a > q[0] - .25 && a < q[1] + .25 && b > q[2] - .25 && b < q[3] + .25); if (free(x, z) || !free(pose.p.x, pose.p.z)) { pose.p.x = Math.max(-3.2, Math.min(3.2, x)); pose.p.z = Math.max(-3, Math.min(3, z)) } else if (free(x, pose.p.z)) pose.p.x = x; else if (free(pose.p.x, z)) pose.p.z = z; pose.p.y += (1.6 - pose.p.y) * Math.min(1, dt * 4) }
+
+// ---------- every frame ----------
+const v3 = new T.Vector3(), ease = t => t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2
+function draw(now, dt) {
+  if (go < 1) { go = Math.min(1, go + dt / goT); const k = ease(go); pose.p.lerpVectors(from.p, to.p, k); for (const a of ['yaw', 'pitch', 'fov']) pose[a] = from[a] + (to[a] - from[a]) * k } else if (stage === 'inside') walk(dt)
+  const sway = calm || stage === 'inside' ? 0 : 1; cam.position.copy(pose.p); if (stage === 'intro' && sway) cam.position.x += 9 * Math.sin(now / 16000); cam.rotation.set(pose.pitch + sway * .006 * Math.sin(now / 5200), pose.yaw + sway * .03 * Math.sin(now / 9000), 0, 'YXZ'); if (Math.abs(cam.fov - pose.fov) > .01) { cam.fov = pose.fov; cam.updateProjectionMatrix() }
+  cam.updateMatrixWorld()
+  if (pass.scene === city.scene) {
+    gl.toneMappingExposure = 1.15; bloom.strength = .5; bloom.threshold = .8; LAST.uniforms.v.value = 1; if (!calm) city.tick(now / 1000); let state = () => 'ok'
+    if (stage === 'pick' || (stage === 'inside')) { const nine = new Set(night.k.map(k => k.home)); state = i => focus === i ? 'now' : nine.has(i) ? (night.k.find(k => k.home === i).said ? 'off' : 'ok') : 'off' }
+    if (stage === 'end') { day = (day + dt * (calm ? 0 : 5)) % C0.days; const d = days[Math.floor(day)]; state = i => d.kind[i] ? 'bad' : d.go.includes(i) ? 'now' : 'ok' } city.paint(state)
+  } else {
+    gl.toneMappingExposure = 1.02; bloom.strength = .2; bloom.threshold = 1.25; room.tick(now); const w = innerWidth, h = innerHeight; for (const [b, p] of hot) { v3.copy(p).project(cam); const near = b.dataset.s === here && go >= 1 && cam.position.distanceTo(p) < 3.4, off = v3.z > 1 || Math.abs(v3.x) > .96 || Math.abs(v3.y) > .9 || near || !$('ask').hidden; b.style.visibility = off ? 'hidden' : ''; if (!off) b.style.transform = `translate(${(v3.x + 1) * w / 2}px,${(1 - v3.y) * h / 2}px) translate(-50%,-50%)` }
+  }
+  last.uniforms.t.value = now / 1000 % 10; comp.render()
 }
-function panel() {
-  $('say').hidden = !!game; $('over').style.visibility = $('key').style.visibility = game ? 'hidden' : ''
-  if (!game) { $('game').innerHTML = '<button id="mine" class="go">Choose the visits yourself</button>'; $('mine').onclick = start; return }
-  const q = game, best = q.k.map((_, i) => i).sort((a, b) => q.k[b].p - q.k[a].p).slice(0, 3), hit = a => a.filter(j => q.k[j].kind).length
-  $('game').innerHTML = `<p><b>${q.done ? `You found ${hit(q.pick)} of 3. The score finds ${hit(best)}.` : 'Three of these nine kitchens have wrong numbers.'}</b> ${q.done ? 'Red kitchens had wrong numbers.' : 'Choose three to visit. In a usual week a kitchen has about 8 cancelled orders, 7% waste and 20% round counts.'}</p><div id="pick">${q.k.map((k, i) => `<button aria-pressed="${q.pick.includes(i)}" class="${q.done && k.kind ? 'bad' : ''}" ${q.done ? 'disabled' : ''}><b>Kitchen ${i + 1}</b><span>${k.cancel} cancelled</span><span>${k.waste.toFixed(1)}% waste</span><span>${Math.round(k.round)}% round</span><span>${k.since} days ago</span></button>`).join('')}</div>${q.done ? `<ul id="res">${q.k.map((k, i) => k.kind ? `<li><span>Kitchen ${i + 1}</span><span>${WHY[k.kind]}</span></li>` : '').join('')}</ul>` : `<p><button id="try" class="go" ${q.pick.length < 3 ? 'disabled' : ''}>Visit them</button></p>`}<p><button id="again">New week</button> <button id="quit">Close</button></p>`
-  $('pick').querySelectorAll('button').forEach((b, i) => b.onclick = () => { if (q.pick.includes(i)) q.pick = q.pick.filter(j => j !== i); else if (q.pick.length < 3) q.pick.push(i); panel(); show(0); $('pick').children[i].focus() }); if ($('try')) $('try').onclick = () => { q.done = true; panel(); show(0); $('again').focus() }
-  $('again').onclick = start; $('quit').onclick = () => { game = null; fresh(); go(!calm); $('mine').focus() }
-}
-$('play').onclick = () => { if (!playing && clock >= DAYS) clock = 0; go(!playing) }; $('clock').oninput = e => { clock = +e.target.value; show(0) }
-$('view').onclick = () => { S.reports = !S.reports; $('view').textContent = S.reports ? 'See the truth' : 'See the reports'; $('k1').innerHTML = S.reports ? '<i style="background:#fff;border:1.5px solid #b9a49c"></i>Low on the list' : '<i style="background:#fff;border:1.5px solid #b9a49c"></i>Numbers are true'; $('k2').innerHTML = S.reports ? '<i style="background:#5a2a86"></i>High on the list' : '<i style="background:#d4352a"></i>Numbers are wrong'; show(0) }
-$('visits').oninput = e => { S.visits = +e.target.value; game = null; clock = 40; fresh() }
-let set = false; new ResizeObserver(() => { const b = $('stage').getBoundingClientRect(); gl?.setSize(b.width, b.height, false); cam.aspect = b.width / b.height; cam.updateProjectionMatrix(); if (!set && b.width) { set = true; const d = Math.max(1, Math.min(1.2 / cam.aspect, 2.3)); orb.target.set(0, .2, .6); cam.position.set(-4 * d, .2 + 19 * d, .6 + 29 * d); orb.maxDistance = 60 * d; scene.fog.near = 50 * d; scene.fog.far = 120 * d } }).observe($('stage'))
-go(playing); fresh(); let last = performance.now()
-const frameLoop = t => { const dt = Math.max(0, Math.min(.05, (t - last) / 1000)); last = t; if (playing && !game) clock = clock >= DAYS ? 0 : Math.min(DAYS, clock + dt * .4); show(t); orb.update(); gl.render(scene, cam) }
-if (gl) gl.setAnimationLoop(frameLoop)
-window.__at = (t, p) => { gl?.setAnimationLoop(null); if (p) S.plan = p; game = null; clock = t; go(false); fresh(); if (gl) { orb.update(); gl.render(scene, cam) } return $('who').textContent + ' | ' + $('rows').textContent }
+let old = performance.now(), slow = 0, count = 0
+function loop(now) { const dt = Math.min(.05, (now - old) / 1000), raw = now - old; old = now; draw(now, dt); if (raw < 400 && ++count > 30) { slow += ((raw > 30) - slow) * .03; if (slow > .75) { slow = 0; count = 0; if (ratio > 1) ratio = 1; else if (ratio > .75) ratio = .75; else if (bloom.enabled) bloom.enabled = false; else return; size() } } }
+size(); intro(); if (gl) gl.setAnimationLoop(loop)
+window.__still = (t = 1e4) => { gl.setAnimationLoop(null); go = 1; pose.p.copy(to.p); Object.assign(pose, { yaw: to.yaw, pitch: to.pitch, fov: to.fov }); for (let i = 0; i < 30 && pass.scene === city.scene && i < 30; i++) { const s = comp.render; comp.render = () => { }; draw(t, 0); comp.render = s } draw(t, 0) }
+window.__night = () => night

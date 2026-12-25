@@ -1,10 +1,14 @@
 # Count the cakes
 
-A dessert brand has 45 kitchens. Each one reports its sales, waste and evening count, and sometimes those numbers stop being true. One person can visit two kitchens a day to check. This project simulates a year and asks which kitchens they should visit. You can also choose the visits yourself.
+A dessert brand has 45 kitchens. Each one reports its sales, waste and evening count, and sometimes those numbers stop being true. One person can visit two kitchens a day to check. This project simulates a year and asks which kitchens they should visit.
 
-**[Open the city](https://harshpaswanpro.github.io/count-the-cakes/)**
+You can also do the job yourself. Choose three kitchens in a 3D city at night, walk in, count the cakes, check the waste tray and the evening counts, and decide what is wrong.
 
-![A city of 45 small kitchens. A few have a red, leaning cake on the roof because their numbers are wrong.](assets/city.png)
+**[Start the night](https://harshpaswanpro.github.io/count-the-cakes/)**
+
+![A pastry kitchen at night with a glass cake fridge, two ovens, and a steel table with a tablet.](assets/kitchen.jpg)
+
+![The glass fridge from close up, with four shelves of cakes to count.](assets/fridge.jpg)
 
 ## What it found
 
@@ -33,7 +37,8 @@ I removed that part and added a plain rule: the chance of a problem grows with e
 - `src/count/model.py` simulates three problems: stock in the system is wrong, waste is not written down, and evening counts are guessed. Each one changes a different number in the daily report.
 - The score is a logistic regression on cancelled orders, waste written down and counts that end in 0 or 5, plus the rule for days since the last visit. It is trained on one year of visits made in turn, using only what those visits found.
 - It is tested on 20 other years. Kitchens differ in size and habits, so an honest kitchen can also look odd.
-- `web/` runs the same model in the browser. A test checks that it matches Python.
+- `web/model.js` runs the same model in the browser. A test checks that it matches Python.
+- `web/kitchen.js`, `web/cakes.js` and `web/city.js` build the 3D places with three.js. Every texture and cake is made in code, with no downloaded models.
 
 ```
 pip install -e ".[dev]"
@@ -41,6 +46,8 @@ python -m count        # a few minutes; writes reports/, assets/visits.png and w
 pytest -q
 npm install && npm run build
 ```
+
+![The city at the end of the night. Red cakes mark kitchens with wrong numbers.](assets/city.jpg)
 
 ## Limits
 
