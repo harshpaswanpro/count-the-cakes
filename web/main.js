@@ -110,7 +110,7 @@ function draw(now, dt) {
   last.uniforms.t.value = now / 1000 % 10; comp.render()
 }
 let old = performance.now(), slow = 0, count = 0
-function loop(now) { const dt = Math.min(.05, (now - old) / 1000), raw = now - old; old = now; draw(now, dt); if (raw < 400 && ++count > 30) { slow += ((raw > 42) - slow) * .03; if (slow > .75) { slow = 0; count = 0; if (ratio > 1) ratio = 1; else if (bloom.enabled) bloom.enabled = false; else if (ratio > .8) ratio = .8; else return; size() } } }
+function loop(now) { const dt = Math.min(.05, (now - old) / 1000), raw = now - old; old = now; draw(now, dt); if (raw < 400 && ++count > 30) { slow += ((raw > 42) - slow) * .03; if (slow > .75) { slow = 0; count = 0; if (ratio > 1.2) ratio = 1.2; else if (ratio > 1) ratio = 1; else if (bloom.enabled) bloom.enabled = false; else if (ratio > .8) ratio = .8; else return; size() } } }
 size(); intro(); if (gl) gl.setAnimationLoop(loop)
 window.__still = (t = 1e4) => { gl.setAnimationLoop(null); go = 1; pose.p.copy(to.p); Object.assign(pose, { yaw: to.yaw, pitch: to.pitch, fov: to.fov }); for (let i = 0; i < 30 && pass.scene === city.scene && i < 30; i++) { const s = comp.render; comp.render = () => { }; draw(t, 0); comp.render = s } draw(t, 0) }
 window.__night = () => night; window.__info = () => [ratio, bloom.enabled]
