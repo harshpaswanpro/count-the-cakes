@@ -1,0 +1,18 @@
+# Everything here is made up. I had no company data.
+kitchens: 45
+days: 364
+visits: 2             # kitchens one person can check in a day
+start: 0.0167         # chance each day that a kitchen's numbers go wrong (about once in 60 days)
+find: 0.9             # chance that a visit finds the problem
+look: 7               # days of numbers used to judge a kitchen
+sold: 120             # pieces sold in a day in an average kitchen
+size_spread: 0.3      # how much kitchens differ in size
+cancel: 1.2           # orders cancelled a day because the item was not there
+cancel_spread: 0.4
+cancel_wrong: 2.0     # times more cancellations when stock in the system is wrong
+waste: 0.07           # share thrown away and written down
+waste_spread: 0.25
+waste_wrong: 0.5      # share of the waste still written down when staff forget to write it
+items: 12             # things counted each evening
+round: 0.2            # share of honest counts that end in 0 or 5
+round_wrong: 0.36     # the same share when counts are guessed
