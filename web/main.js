@@ -22,10 +22,10 @@ const LAST = { uniforms: { tDiffuse: { value: null }, t: { value: 0 }, v: { valu
 let last = null
 if (gl) {
   gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false; gl.toneMapping = T.ACESFilmicToneMapping
-  city = makeCity(N); city.tick(0); pass = new RenderPass(city.scene, cam); comp = new EffectComposer(gl, new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType, samples: 4 })); bloom = new UnrealBloomPass(new T.Vector2(8, 8), .55, .7, .72); last = new ShaderPass(LAST); comp.addPass(pass); comp.addPass(bloom); comp.addPass(new OutputPass()); comp.addPass(last)
+  city = makeCity(N); city.tick(0); pass = new RenderPass(city.scene, cam); comp = new EffectComposer(gl, new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType, samples: 2 })); bloom = new UnrealBloomPass(new T.Vector2(8, 8), .55, .7, .72); last = new ShaderPass(LAST); comp.addPass(pass); comp.addPass(bloom); comp.addPass(new OutputPass()); comp.addPass(last)
 }
 const wake = () => { if (gl && !room) { room = makeKitchen(gl) } }
-function size() { const w = innerWidth, h = innerHeight; cam.aspect = w / h; cam.updateProjectionMatrix(); if (gl) { gl.setPixelRatio(ratio); gl.setSize(w, h, false); comp.setPixelRatio(ratio); comp.setSize(w, h) } } addEventListener('resize', size)
+function size() { const w = innerWidth, h = innerHeight; cam.aspect = w / h; cam.updateProjectionMatrix(); if (gl) { gl.setPixelRatio(ratio); gl.setSize(w, h, false); comp.setPixelRatio(ratio); comp.setSize(w, h); bloom.setSize(w * ratio / 2, h * ratio / 2) } } addEventListener('resize', size)
 
 // ---------- camera ----------
 const pose = { p: new T.Vector3(), yaw: 0, pitch: 0, fov: 42 }, from = { p: new T.Vector3(), yaw: 0, pitch: 0, fov: 42 }, to = { p: new T.Vector3(), yaw: 0, pitch: 0, fov: 42 }; let go = 1, goT = 1
@@ -110,7 +110,7 @@ function draw(now, dt) {
   last.uniforms.t.value = now / 1000 % 10; comp.render()
 }
 let old = performance.now(), slow = 0, count = 0
-function loop(now) { const dt = Math.min(.05, (now - old) / 1000), raw = now - old; old = now; draw(now, dt); if (raw < 400 && ++count > 30) { slow += ((raw > 30) - slow) * .03; if (slow > .75) { slow = 0; count = 0; if (ratio > 1) ratio = 1; else if (ratio > .75) ratio = .75; else if (bloom.enabled) bloom.enabled = false; else return; size() } } }
+function loop(now) { const dt = Math.min(.05, (now - old) / 1000), raw = now - old; old = now; draw(now, dt); if (raw < 400 && ++count > 30) { slow += ((raw > 42) - slow) * .03; if (slow > .75) { slow = 0; count = 0; if (ratio > 1) ratio = 1; else if (bloom.enabled) bloom.enabled = false; else if (ratio > .8) ratio = .8; else return; size() } } }
 size(); intro(); if (gl) gl.setAnimationLoop(loop)
 window.__still = (t = 1e4) => { gl.setAnimationLoop(null); go = 1; pose.p.copy(to.p); Object.assign(pose, { yaw: to.yaw, pitch: to.pitch, fov: to.fov }); for (let i = 0; i < 30 && pass.scene === city.scene && i < 30; i++) { const s = comp.render; comp.render = () => { }; draw(t, 0); comp.render = s } draw(t, 0) }
-window.__night = () => night
+window.__night = () => night; window.__info = () => [ratio, bloom.enabled]
