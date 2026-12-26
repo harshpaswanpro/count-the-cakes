@@ -56,3 +56,5 @@ Everything is made up (`config.yml`): the city, the kitchens, how often numbers 
 The model leaves out travel time between kitchens, staff who change their habits once they know the score, and phone or camera checks.
 
 A practice project by Harsh Paswan. Not connected to any company.
+
+**[See all my projects](https://harshpaswanpro.github.io/)** in one room.
