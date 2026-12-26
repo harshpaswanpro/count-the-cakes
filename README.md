@@ -1,5 +1,7 @@
 # Count the cakes
 
+> **Which of 45 kitchens should you check today?** A simple score leaves 5 kitchens with wrong numbers. Taking turns leaves 9.
+
 A dessert brand has 45 kitchens. Each one reports its sales, waste and evening count, and sometimes those numbers stop being true. One person can visit two kitchens a day to check. This project simulates a year and asks which kitchens they should visit.
 
 You can also do the job yourself. Choose three kitchens in a 3D city at night, walk in, count the cakes, check the waste tray and the evening counts, and decide what is wrong.
